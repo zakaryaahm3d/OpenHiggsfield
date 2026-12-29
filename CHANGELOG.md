@@ -10,6 +10,10 @@ This is a selection of changes from [the commit history](https://github.com/imag
 
 Film stills replace the drawn 3D scenes on every cover, and six new clips loop on the home page and in Community. We made them with ImagineArt and Happy Wan from our own prompts, which are in [the record](browser-studio/docs/preview-media.json). The pictures are AVIF files, checked to look the same as the originals, and the README header is a smooth animation at a fraction of its earlier size.
 
+### Fixes
+
+- Films and edits that use BMP pictures or MKV, M4V and MOV clips can be shared and opened again. An edit with one used to stop at export, and a film project saved a file that would not open.
+
 ## [1.0.0](https://github.com/imagine-art/OpenHiggsfield/releases/tag/v1.0.0) · 29 December 2026
 
 The first stable release of the browser studio. OpenHiggsfield is free and open source under Apache 2.0.

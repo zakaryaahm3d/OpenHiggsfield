@@ -4,6 +4,7 @@ import { purgeTrashed, writeBundle } from './database.ts';
 import { asset, discardCachedAsset, projects, projectTrash } from './library.ts';
 import { normalizeProject, takesOf } from './project.ts';
 import { newId } from './store.ts';
+import { SHARED_PICTURE_OR_CLIP } from './shared-media.ts';
 
 // Only media fields are IDs. A title or note that matches an asset ID is ordinary text.
 type Kind = 'image' | 'video';
@@ -54,6 +55,7 @@ function checkProject(project: Project) {
     }
   }
 }
+const allowed = new RegExp(`^(${SHARED_PICTURE_OR_CLIP})(;[^\\r\\n]*)?$`, 'i');
 async function base64(blob: Blob) { const bytes = new Uint8Array(await blob.arrayBuffer()); let binary = ''; for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(binary); }
 export async function exportBundle(project: Project): Promise<{ file: Blob; missing: number }> {
   const parts: string[] = []; let missing = 0;
@@ -73,7 +75,7 @@ export async function readBundle(json: string, inspect?: (file: Blob) => Promise
   for (const [id, kind] of references(project)) {
     const row = file.assets?.[id];
     if (!row) throw Error('This project is missing a source file. Export it again with all media.');
-    if (typeof row.type !== 'string' || !/^(image\/(png|jpeg|webp|avif|gif)|video\/(mp4|webm|quicktime))(;[^\r\n]*)?$/i.test(row.type)
+    if (typeof row.type !== 'string' || !allowed.test(row.type)
       || !row.type.toLowerCase().startsWith(kind + '/')) throw Error('This file holds a kind of media that is not allowed.');
     const invalid = () => Error('A source file in this project is incomplete.');
     if (typeof row.data !== 'string' || !row.data) throw invalid();

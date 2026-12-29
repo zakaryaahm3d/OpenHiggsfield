@@ -3,6 +3,7 @@ import { writeBundle } from './database.ts';
 import { newEdit, pack, syncAnimatic } from './edit.ts';
 import { asset, edits, type Clip, type Edit, type Framing, type TransitionKind } from './library.ts';
 import { newId } from './store.ts';
+import { SHARED_PICTURE_OR_CLIP } from './shared-media.ts';
 
 // Eight magic bytes, big-endian JSON byte count, UTF-8 timeline, then the unique source files in order.
 const MAGIC = 'OHFEDIT1';
@@ -19,8 +20,9 @@ const object = (v: unknown) => {
   return v as Record<string, unknown>;
 };
 const rows = (v: unknown) => { if (!Array.isArray(v)) throw invalid(); return v.map(object); };
+const allowed = new RegExp(`^(${SHARED_PICTURE_OR_CLIP}|audio\\/[a-z0-9.+-]+)(;[^\\r\\n]*)?$`, 'i');
 const mime = (v: unknown) => {
-  if (typeof v !== 'string' || !/^(image\/(png|jpeg|webp|avif|gif)|video\/(mp4|webm|quicktime)|audio\/[a-z0-9.+-]+)(;[^\r\n]*)?$/i.test(v)) throw new Error('This edit contains an unsupported media type.');
+  if (typeof v !== 'string' || !allowed.test(v)) throw new Error('This edit contains an unsupported media type.');
   return v;
 };
 

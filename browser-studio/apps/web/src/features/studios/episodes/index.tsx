@@ -11,7 +11,7 @@ import { askForSource, isOn, modelLists, modelsOf, talkers } from '../../../kit/
 import { AudioPlayer, Bed, Models, Preview, SceneFields } from './controls.tsx';
 import { documentText, listen, pageAddress, pageText, sound } from './inputs.ts';
 import { plannerTopic } from './launch.ts';
-import { captions, changeScene, duration, episode, example, fromCues, fromScript, hasPicture, hasVoice, moveScene, patch, ready, removeScene, timingError, variant, type Episode, type Scene, type Series } from './plan.ts';
+import { captions, changeScene, duration, episode, example, fromCues, fromScript, hasPicture, hasVoice, inEpisode, inScene, moveScene, patch, ready, removeScene, timingError, variant, type Episode, type Scene, type Series } from './plan.ts';
 import { finish, imageModel, key, render, scriptFromTopic, speechModel } from './render.ts';
 import { useWorkspace } from './workspace.ts';
 import '../series/style.css';
@@ -62,10 +62,15 @@ export default function Episodes({studio}:{studio:string}){
       ((!hasPicture(ep,s)||s.retryPicture)&&ep.illustrator!=='stage'&&!images.some(m=>key(m)===ep.illustrator));
   });
   function clear(){fail('');say('');}
+  // Changes go onto the series as it is by then, because some of these follow a slow read.
+  function revise(change:(latest:Episode)=>Episode,group?:string){commit(now=>inEpisode(now,ep.id,change),group);}
   function update(change:Partial<Episode>,group?:string){
-    clear();commit(patch(show,change),group);
+    clear();revise(latest=>({...latest,...change}),group);
   }
-  function edit(change:Partial<Scene>,group?:string){update(changeScene(ep,i,change),group);}
+  function edit(change:Partial<Scene>,group?:string){
+    const id=scene?.id;
+    if(id)clear(),revise(latest=>inScene(latest,id,(e,n)=>changeScene(e,n,change)),group);
+  }
   function navigate(change:Partial<Series>){clear();select({...show,...change});}
   useUndoKeys(()=>{clear();step(false);},()=>{clear();step(true);},!!history&&!busy);
   useEffect(()=>{
@@ -78,7 +83,7 @@ export default function Episodes({studio}:{studio:string}){
     return ()=>window.removeEventListener('keydown',shortcut);
   });
   function plan(scenes:Scene[],draft=ep.draft){
-    clear();commit({...patch(show,{scenes,script:draft,draft,selected:0}),tab:'edit'});
+    clear();commit(now=>({...inEpisode(now,ep.id,latest=>({...latest,scenes,script:draft,draft,selected:0})),tab:'edit'}));
   }
   function replace(){return !ep.scenes.length||confirm('Replace this episode’s scenes and timings? You can undo this or save a variant first.');}
   async function work(label:string,task:(signal:AbortSignal)=>Promise<void>){
@@ -105,7 +110,7 @@ export default function Episodes({studio}:{studio:string}){
   function make(indices:number[],replacePicture=false){
     void work('Preparing scenes',async signal=>{
       const group=crypto.randomUUID();
-      await render(ep,indices,{signal,report,route:route+'/episodes',models:[...images,...voices]},next=>commit(patch(show,next),group),replacePicture);
+      await render(ep,indices,{signal,report,route:route+'/episodes',models:[...images,...voices]},change=>revise(change,group),replacePicture);
       say('Finished scenes are ready to review.');
     });
   }

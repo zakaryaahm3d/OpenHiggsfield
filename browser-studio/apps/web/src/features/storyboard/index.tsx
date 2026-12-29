@@ -16,7 +16,8 @@ import { Review, SoundPicker, type DraftSound } from './sound.tsx';
 import { animatic, plan, storyProject } from './plan.ts';
 import { copyBoard, renderStill, sketch } from './takes.ts';
 import { DraftActions, useDraftSave, useTimelineHistory } from '../../kit/timeline-history.tsx';
-import { files, historyFiles, initialStory, readStoryHistory, saveStory, type StoryDraft } from './draft.ts';
+import { files, historyFiles, initialStory, storyDraft, type StoryDraft } from './draft.ts';
+import { useSharedSave } from '../../kit/shared-save.ts';
 import './storyboard.css';
 
 export default function Storyboard({ query }: PageProps){
@@ -29,7 +30,9 @@ export default function Storyboard({ query }: PageProps){
   const changes = useTimelineHistory(initial, opened && !busy && !preview);
   const board = changes.current;
   const {text, title, look, mode, count, aspect, shots, refs, images, previous, sounds, guideId} = board;
-  const saving = useDraftSave(changes.history, opened && !readError, saveStory);
+  const [shared] = useState(storyDraft);
+  const persist = useSharedSave(shared, saved => changes.reset(saved.present, saved), () => opened && !busy && !preview);
+  const saving = useDraftSave(changes.history, opened && !readError, persist);
   const edit = (patch: Partial<StoryDraft>) => changes.update({...board,...patch});
   const update = (shots: Shot[]) => edit({shots});
   const launch = !resume && location.hash.split('?')[0] === '#/storyboard-generator' && query.get('mode') !== 'animatic';
@@ -52,7 +55,7 @@ export default function Storyboard({ query }: PageProps){
   useEffect(() => {
     activePage.current = true;
     let mounted = true;
-    void readStoryHistory().then(saved => {
+    void shared.load().then(saved => {
       if (!mounted) {
         if (saved) historyFiles(saved).forEach(release);
         return;

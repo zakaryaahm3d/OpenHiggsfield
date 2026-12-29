@@ -13,7 +13,8 @@ import { Results, useMade } from '../../kit/results.tsx';
 import { ratioOf } from '../../kit/local.ts';
 import { DraftActions, useDraftSave, useTimelineHistory } from '../../kit/timeline-history.tsx';
 import Transfer from './transfer.tsx';
-import { applyMove, readCamera, saveCamera, start, withPhoto, type CameraDraft } from './draft.ts';
+import { applyMove, cameraDraft, start, withPhoto, type CameraDraft } from './draft.ts';
+import { useSharedSave } from '../../kit/shared-save.ts';
 import './motion.css';
 
 type Kit = typeof import('@openhiggsfield/on-device');
@@ -30,12 +31,13 @@ export default function Motion({ path, query }: PageProps) {
   return <Camera query={query}/>;
 }
 function Camera({ query }: Pick<PageProps,'query'>) {
+  const [shared] = useState(cameraDraft);
   const [opening, show] = useState<{kit: Kit; draft: CameraDraft; message: string; fresh: boolean}>();
   const [error, warn] = useState('');
   useEffect(() => {
     let active = true;
     void (async () => {
-      const [kit, saved] = await Promise.all([import('@openhiggsfield/on-device'), readCamera()]);
+      const [kit, saved] = await Promise.all([import('@openhiggsfield/on-device'), shared.load()]);
       if (!active) return;
       const source = query.get('use');
       let draft = saved ?? start;
@@ -62,17 +64,23 @@ function Camera({ query }: Pick<PageProps,'query'>) {
   }, []);
   if (error) return <div className="page"><p role="alert">{error}</p><Button onClick={() => location.reload()}>Reload</Button></div>;
   if (!opening) return <p className="page">Opening Camera Moves…</p>;
-  return <Editor {...opening}/>;
+  return <Editor {...opening} shared={shared}/>;
 }
 
-function Editor({kit, draft, message, fresh}: {kit:Kit; draft:CameraDraft; message:string; fresh:boolean}) {
+function Editor({kit, draft, message, fresh, shared}: {kit:Kit; draft:CameraDraft; message:string; fresh:boolean; shared:ReturnType<typeof cameraDraft>}) {
   const [busy, report] = useState<Operation>();
   const [error, warn] = useState(message);
   const [problem, explain] = useState('');
   const [playing, play] = useState(() => fresh && !matchMedia('(prefers-reduced-motion: reduce)').matches);
   const changes = useTimelineHistory(draft, !busy, () => play(false));
   const project = changes.current;
-  const saving = useDraftSave(project, true, saveCamera);
+  // Another tab's work is shown with the panel and playhead that are open here.
+  const persist = useSharedSave(shared, saved => {
+    const next = {...saved, tab:project.tab, position:project.position};
+    changes.reset(next);
+    return next;
+  }, () => !busy);
+  const saving = useDraftSave(project, true, persist);
   useEffect(() => {
     // Keep a handoff URL intact until it is edited. Replaying the original
     // instructions after that would override the newly saved photo and settings.

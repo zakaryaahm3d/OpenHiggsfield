@@ -5,7 +5,8 @@ import { Button, Empty, Field, LinkButton, Pick, SearchBox, Spinner, toast } fro
 import { exportTimeline } from '../../../kit/edit-renderer/transport.ts';
 import { go, to } from '../../../kit/router.ts';
 import { useDocumentHistory } from '../../../kit/use-document-history.ts';
-import { colours, deleteDraft, listDrafts, loadDraft, secondsOf, starter, storeDraft, type Draft } from './draft.ts';
+import { colours, checkDraft, deleteDraft, guidedDraft, listDrafts, secondsOf, starter, storeDraft, type Draft } from './draft.ts';
+import { newerDraft, type SharedDraft } from '../../../kit/shared-draft.ts';
 import { Inputs, type Controls } from './inputs.tsx';
 import { SceneEditor, Sound } from './scene.tsx';
 import { timeline } from './timeline.ts';
@@ -44,7 +45,7 @@ function Shelf({studio}:{studio:StudioData}) {
   </div>;
 }
 
-function Editor({initial,example,url,studio}:{initial:Draft;example:boolean;url:boolean;studio:StudioData}) {
+function Editor({initial,shared,example,url,studio}:{initial:Draft;shared:SharedDraft<Draft>;example:boolean;url:boolean;studio:StudioData}) {
   const [d,set] = useState(initial);
   const [saveState,status] = useState(example ? 'Example project' : 'Saved');
   const [busy,show] = useState('');
@@ -61,8 +62,10 @@ function Editor({initial,example,url,studio}:{initial:Draft;example:boolean;url:
     const n = ++revision.current;
     status('Saving…');
     try {
-      await storeDraft(next);
+      const kept = await shared.save(next);
       if (revision.current === n) status('Saved');
+      // The newer copy is on screen now. Work that started from the old one must not go on.
+      if (!kept) { controller.current?.abort(); warn(newerDraft); throw new Error(newerDraft); }
     } catch(e) {
       if(revision.current===n) status('Not saved');
       throw e;
@@ -73,6 +76,19 @@ function Editor({initial,example,url,studio}:{initial:Draft;example:boolean;url:
     void persist(next).catch(e=>warn(issue(e)));
   }
   const h = useDocumentHistory(initial,apply,!busy&&!preview);
+  // Another tab's work is shown with the scene and playhead that are open here.
+  const open = useRef(d);
+  open.current = d;
+  useEffect(()=>shared.follow(saved=>{
+    const at = open.current.scenes[open.current.selected]?.id;
+    const found = saved.scenes.findIndex(item=>item.id===at);
+    const selected = found<0 ? Math.min(open.current.selected,saved.scenes.length-1) : found;
+    const next = {...saved,selected,position:open.current.position};
+    open.current = next;
+    h.reset(next);
+    set(next);
+    status('Saved');
+  },()=>!controller.current),[shared]);
   const change:Controls['change'] = (patch,key)=>{
     const next = { ...d,exported:Object.keys(patch).every(k=>k==='selected') ? d.exported : undefined,...patch };
     if (patch.scenes && patch.position===undefined) next.position=0;
@@ -181,7 +197,7 @@ function Editor({initial,example,url,studio}:{initial:Draft;example:boolean;url:
 }
 
 export default function GuidedMovie({studio,query,url}:{studio:StudioData;query:URLSearchParams;url:boolean}) {
-  const [draft,setDraft] = useState<Draft>();
+  const [draft,setDraft] = useState<{value:Draft;shared:SharedDraft<Draft>}>();
   const [error,warn] = useState('');
   const [example,setExample] = useState(false);
   const list = query.has('list'), id = query.get('draft');
@@ -190,13 +206,18 @@ export default function GuidedMovie({studio,query,url}:{studio:StudioData;query:
     let live = true;
     async function load() {
       const key = id ?? ((studio.id==='musical'||url) ? (await listDrafts(studio.id)).find(item=>!url || item.fromPage)?.id : undefined);
-      const d = key ? await loadDraft(key,studio.id) : {...starter(studio),fromPage:url};
-      if(live){setDraft(d);setExample(!key)}
+      let value: Draft = {...starter(studio),fromPage:url};
+      const shared = guidedDraft(key ?? value.id);
+      if (key) {
+        // The editor starts from the very copy the shared draft read, so it can tell what this tab changed.
+        value = checkDraft(await shared.load(),studio.id);
+      }
+      if(live){setDraft({value,shared});setExample(!key)}
     }
     void load().catch(e=>{if(live)warn(issue(e))});
     return ()=>{live=false};
   },[studio,id,list,url]);
   if(list)return <Shelf studio={studio}/>;
   if(error)return <Empty page title={error} action={<LinkButton href={to(route(studio.id),{list:'yes'})}>Saved movies</LinkButton>}/>;
-  return draft ? <Editor initial={draft} example={example} url={url} studio={studio}/> : <Spinner/>;
+  return draft ? <Editor key={draft.value.id} initial={draft.value} shared={draft.shared} example={example} url={url} studio={studio}/> : <Spinner/>;
 }

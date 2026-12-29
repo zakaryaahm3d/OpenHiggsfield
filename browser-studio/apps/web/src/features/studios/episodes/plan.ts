@@ -3,6 +3,7 @@ import { newEdit, newId, parseCaptions, previewAsset, sentences, type Caption, t
 import type { PictureHistory } from '../../../kit/picture-history.ts';
 import type { WorldId } from '@openhiggsfield/scenes';
 import { createStore, get, set } from 'idb-keyval';
+import { sharedDraft } from '../../../kit/shared-draft.ts';
 
 export interface Sound { name:string; file:Blob; seconds:number }
 export interface Scene {
@@ -33,6 +34,17 @@ export function patch(show:Series,change:Partial<Episode>):Series {
 }
 export function changeScene(ep:Episode,index:number,change:Partial<Scene>):Episode {
   return {...ep,scenes:ep.scenes.with(index,{...ep.scenes[index]!,error:undefined,retryPicture:undefined,...change})};
+}
+
+/** Changes one episode as it is by then. Another tab may have changed the series while this one was working. */
+export function inEpisode(show:Series,id:string,change:(ep:Episode)=>Episode):Series {
+  const i=show.episodes.findIndex(ep=>ep.id===id);
+  return i<0?show:{...show,episodes:show.episodes.with(i,change(show.episodes[i]!))};
+}
+/** The same for one scene. A scene that has been removed stays removed. */
+export function inScene(ep:Episode,id:string,change:(ep:Episode,index:number)=>Episode):Episode {
+  const i=ep.scenes.findIndex(scene=>scene.id===id);
+  return i<0?ep:change(ep,i);
 }
 
 const ms=(n:number)=>Math.round(1000*n)/1000;
@@ -156,10 +168,25 @@ export function compose(ep:Episode) {
 
 let store:ReturnType<typeof createStore>|undefined;
 const db=()=>store??=createStore('openhiggsfield-episodes','series');
+const asHistory=(saved:unknown)=>{
+  const value=saved as Series|PictureHistory<Series>;
+  return 'present' in value ? value : {past:[],present:value,future:[]};
+};
 export async function loadSeriesHistory(key:string) {
   const saved=await get<Series|PictureHistory<Series>>(key,db());
-  if(!saved)return;
-  return 'present' in saved ? saved : {past:[],present:saved,future:[]};
+  return saved ? asHistory(saved) : undefined;
 }
+/** The open episode, scene and panel belong to one tab. */
+function sameWork(a:Series,b:Series) {
+  return a.title===b.title && a.episodes.length===b.episodes.length && a.episodes.every((ep,n)=>{
+    const other=b.episodes[n]!;
+    return [...new Set([...Object.keys(ep),...Object.keys(other)])]
+      .every(name=>name==='selected'||ep[name as keyof Episode]===other[name as keyof Episode]);
+  });
+}
+/** A series that several tabs may have open. */
+export const seriesDraft=(key:string)=>sharedDraft<PictureHistory<Series>>(db,'openhiggsfield-episodes',key,{
+  read:asHistory, same:(a,b)=>a.past===b.past&&a.future===b.future&&sameWork(a.present,b.present),
+});
 export const loadSeries=async(key:string)=>(await loadSeriesHistory(key))?.present;
 export const saveSeries=(key:string,show:Series|PictureHistory<Series>)=>set(key,show,db());

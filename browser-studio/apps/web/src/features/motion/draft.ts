@@ -2,6 +2,7 @@ import type { Depth } from '@openhiggsfield/on-device';
 import { MOVES } from '@openhiggsfield/catalog';
 import { createStore, get, set } from 'idb-keyval';
 import type { Media } from '../../kit/media.ts';
+import { sharedDraft } from '../../kit/shared-draft.ts';
 
 export interface CameraDraft {
   photo?: Pick<Media,'blob'|'name'|'assetId'>;
@@ -32,3 +33,10 @@ let storage: ReturnType<typeof createStore> | undefined;
 const store = () => storage ??= createStore('openhiggsfield-camera', 'drafts');
 export const readCamera = () => get<CameraDraft>('current',store());
 export const saveCamera = (draft: CameraDraft) => set('current',draft,store());
+/** The open panel and the playhead belong to one tab. */
+function sameWork(a: CameraDraft, b: CameraDraft) {
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])]
+    .every(name => name === 'tab' || name === 'position' || a[name as keyof CameraDraft] === b[name as keyof CameraDraft]);
+}
+/** The camera draft, as several tabs may have it open. */
+export const cameraDraft = () => sharedDraft<CameraDraft>(store, 'openhiggsfield-camera', 'current', { same: sameWork });

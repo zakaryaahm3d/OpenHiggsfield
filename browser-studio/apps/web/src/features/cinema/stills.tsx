@@ -3,7 +3,9 @@ import { Button, IconButton, Range, toast } from '@openhiggsfield/ui';
 import { addCreation, asset, creations, isRunning, sourceIds, stop } from '@openhiggsfield/studio-core';
 import { pixelArt, providerById } from '@openhiggsfield/providers';
 import { ArrowLeft, Redo2, Undo2 } from 'lucide-react';
-import { get, set } from 'idb-keyval';
+import { createStore } from 'idb-keyval';
+import { sharedDraft } from '../../kit/shared-draft.ts';
+import { useSharedSave } from '../../kit/shared-save.ts';
 import { useKept, useLive } from '../../kit/live.ts';
 import type { PictureHistory } from '../../kit/picture-history.ts';
 import { useDraftSave, useTimelineHistory } from '../../kit/timeline-history.tsx';
@@ -24,7 +26,9 @@ const studies = [
 ] as const;
 type Brief = Frame & { prompt: string; image?: string; source?: Blob; direct: boolean };
 const key = 'openhiggsfield.film-still.history';
-const saveStill = (draft: PictureHistory<Brief>) => set(key, draft);
+let storage: ReturnType<typeof createStore> | undefined;
+// The default store of idb-keyval, where this draft has always been kept.
+const store = () => storage ??= createStore('keyval-store', 'keyval');
 const first: Brief = { prompt: studies[0][2], shape: '21:9', grade: 60, position: 50, direct: false };
 const report = (e: unknown) => toast(e instanceof Error ? e.message : 'Could not finish this frame. Try another photo.', { bad: true });
 const label = 'cinema/stills';
@@ -58,10 +62,12 @@ export function FilmStills() {
   const [busy, setBusy] = useState(false);
   const history = useTimelineHistory(legacy, loaded && open && !busy);
   const brief = history.current;
-  const saving = useDraftSave(history.history, loaded && open, saveStill);
+  const [shared] = useState(() => sharedDraft<PictureHistory<Brief>>(store, 'openhiggsfield-stills', key));
+  const persist = useSharedSave(shared, saved => history.reset(saved.present, saved), () => loaded && !busy);
+  const saving = useDraftSave(history.history, loaded && open, persist);
   useEffect(() => {
     let here = true;
-    void get<PictureHistory<Brief>>(key).then(async saved => {
+    void shared.load().then(async saved => {
       const source = !saved && legacy.image ? await asset(legacy.image) : undefined;
       if (!here) return;
       history.reset(saved?.present ?? { ...legacy, source }, saved);

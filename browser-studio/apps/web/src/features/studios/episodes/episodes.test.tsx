@@ -105,7 +105,7 @@ it('keeps a good picture and previous scenes on failure and resumes only the fai
   ep=changeScene(ep,0,{picture:{file:file('image/png')}});
   ep=changeScene(ep,1,{description:''});
   const job={models:[browserSpeech],route:'studios/faceless/episodes',report:vi.fn(),signal:new AbortController().signal};
-  const update=(value:Episode)=>{ep=value;};
+  const update=(change:(latest:Episode)=>Episode)=>{ep=change(ep);};
   await expect(make(ep,[0,1],job,update)).rejects.toThrow(/Scene 2/);
   expect(ep.selected).toBe(1);
   expect(ep.scenes[1]!.error).toMatch(/Describe/);

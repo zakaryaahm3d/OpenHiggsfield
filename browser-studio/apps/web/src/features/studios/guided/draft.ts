@@ -1,3 +1,4 @@
+import { sharedDraft } from '../../../kit/shared-draft.ts';
 import { createStore, get, setMany, keys, getMany, delMany } from 'idb-keyval';
 import { fillPrompt, type StudioData } from '@openhiggsfield/catalog';
 import { newId, parseCaptions, sentences, type CaptionStyle, type Framing } from '@openhiggsfield/studio-core';
@@ -145,21 +146,29 @@ export async function readPage(source:string,signal:AbortSignal) {
 // Separate small summaries avoid reading every movie file just to open the list.
 let store: ReturnType<typeof createStore> | undefined;
 const files = () => store ??= createStore('openhiggsfield-guided-v1','movies');
+const listed = ({id,studio,name,group,exported,fromPage}: Draft): [string, Summary] =>
+  ['list/'+studio+'/'+id, {id,studio,name,group,exported,fromPage,updated:Date.now()}];
 export async function storeDraft(d: Draft) {
-  const {id,studio,name,group,exported,fromPage} = d;
-  const summary: Summary = {id,studio,name,group,exported,fromPage,updated:Date.now()};
-  await setMany([[id,d],['list/'+studio+'/'+id,summary]],files());
+  await setMany([[d.id,d],listed(d)],files());
 }
-export async function loadDraft(id: string,studio:string) {
-  const draft = await get<Draft>(id,files());
+/** The selected scene and playhead belong to one tab. */
+function sameWork(a: Draft, b: Draft) {
+  return [...new Set([...Object.keys(a),...Object.keys(b)])]
+    .every(name => name==='selected' || name==='position' || a[name as keyof Draft]===b[name as keyof Draft]);
+}
+/** One movie that several tabs may have open. */
+export const guidedDraft = (id: string) =>
+  sharedDraft<Draft>(files,'openhiggsfield-guided-v1',id,{same:sameWork,also:d=>[listed(d)]});
+export function checkDraft(draft: Draft|undefined,studio:string): Draft {
   if (!draft || draft.studio !== studio || !draft.scenes?.length) throw Error('This project is missing from this browser. Open another project or start a new one.');
   return draft;
 }
+export const loadDraft = async (id: string,studio:string) => checkDraft(await get<Draft>(id,files()),studio);
 export async function listDrafts(studio:string) {
   const names = (await keys<string>(files())).filter(k=>k.startsWith('list/'+studio+'/'));
   const list = await getMany<Summary>(names,files());
   return list.filter((item):item is Summary=>!!item).sort((a,b)=>b.updated-a.updated);
 }
 export async function deleteDraft(item: Summary) {
-  await delMany([item.id,'list/'+item.studio+'/'+item.id],files());
+  await delMany([item.id,item.id+'.revision','list/'+item.studio+'/'+item.id],files());
 }

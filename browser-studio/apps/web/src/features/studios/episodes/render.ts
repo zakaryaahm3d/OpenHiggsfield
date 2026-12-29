@@ -6,7 +6,7 @@ import { exportTimeline } from '../../../kit/edit-renderer/transport.ts';
 import { ratioOf } from '../../../kit/local.ts';
 import { picture } from '../../../kit/media.ts';
 import { contextOf, isOn, run, talkers } from '../../../kit/studio.ts';
-import { artKey, changeScene, compose, hasPicture, hasVoice, localVoice, timingError, withSpeech, type Episode } from './plan.ts';
+import { artKey, changeScene, compose, hasPicture, hasVoice, localVoice, timingError, withSpeech, inScene, voiceKey, type Episode } from './plan.ts';
 import { sound } from './inputs.ts';
 
 export const key=(model:ModelSpec)=>model.provider+'/'+model.id;
@@ -44,7 +44,7 @@ async function generate(request:GenerateRequest,job:Job) {
 }
 
 /** Commit a picture before starting the voice so a failed narration never resubmits the picture. */
-export async function render(ep:Episode,indices:number[],job:Job,update:(ep:Episode)=>void,replacePicture=false) {
+export async function render(ep:Episode,indices:number[],job:Job,update:(change:(latest:Episode)=>Episode)=>void,replacePicture=false) {
   const issue=timingError(ep);
   if(issue)throw Error(issue);
   const {signal,models}=job;
@@ -82,8 +82,10 @@ export async function render(ep:Episode,indices:number[],job:Job,update:(ep:Epis
         signal.throwIfAborted();
         working=changeScene(working,i,{picture:{file,key:artKey(ep,scene)}});
         retryPicture=false;
-        update(working);
+        const picked={file,key:artKey(ep,scene)};
+        update(now=>inScene(now,scene.id,(e,n)=>changeScene(e,n,{picture:picked})));
       }
+      let spoken:((latest:Episode)=>Episode)|undefined;
       if(!hasVoice(working,scene)){
         report('Making the voice');
         const m=model(ep.narrator);
@@ -93,12 +95,15 @@ export async function render(ep:Episode,indices:number[],job:Job,update:(ep:Epis
         const recording=await sound(file,'Line '+(i+1));
         signal.throwIfAborted();
         working=withSpeech(working,i,recording);
+        const words=voiceKey(ep,scene);
+        // Words or a voice changed in another tab need a new recording. This one stays in Library.
+        spoken=now=>inScene(now,scene.id,(e,n)=>voiceKey(e,e.scenes[n]!)===words?withSpeech(e,n,recording):e);
       }
-      update(working);
+      update(spoken??(now=>inScene(now,scene.id,(e,n)=>changeScene(e,n,{}))));
     }catch(error){
       signal.throwIfAborted();
       const message=(error as Error).message;
-      update({...changeScene(working,i,{error:message,retryPicture}),selected:i});
+      update(now=>inScene(now,scene.id,(e,n)=>({...changeScene(e,n,{error:message,retryPicture}),selected:n})));
       throw Error('Scene '+(i+1)+' · '+message);
     }
   }

@@ -4,6 +4,7 @@ import type { Media } from '../../kit/media.ts';
 import type { PictureHistory } from '../../kit/picture-history.ts';
 import type { DraftSound } from './sound.tsx';
 import { plan } from './plan.ts';
+import { sharedDraft } from '../../kit/shared-draft.ts';
 
 export interface StoryDraft {
   text: string; title: string; look: string; mode: string; count: number; aspect: string;
@@ -42,9 +43,7 @@ export const historyFiles = (history: StoryHistory) =>
 
 // IndexedDB preserves shared references across revisions. Capture every guide
 // before replacing any URLs, then rebind each individual file just once.
-export async function readStoryHistory(currentOnly = false): Promise<StoryHistory | undefined> {
-  const stored = await get<StoryDraft | StoryHistory>('current', store());
-  if (!stored) return;
+function open(stored: StoryDraft | StoryHistory, currentOnly = false): StoryHistory {
   const history = 'present' in stored ? stored : { past: [], present: stored, future: [] };
   const saved = currentOnly ? { past: [], present: history.present, future: [] } : history;
   const guides = [saved.present, ...saved.past, ...saved.future].map(draft =>
@@ -58,5 +57,13 @@ export async function readStoryHistory(currentOnly = false): Promise<StoryHistor
     for (const file of attached) URL.revokeObjectURL(file.url);
     throw error;
   }
+}
+/** The board, as several tabs may have it open. */
+export const storyDraft = () => sharedDraft<StoryHistory>(store, 'openhiggsfield-storyboard', 'current', {
+  read: saved => open(saved as StoryDraft | StoryHistory),
+});
+export async function readStoryHistory(currentOnly = false): Promise<StoryHistory | undefined> {
+  const stored = await get<StoryDraft | StoryHistory>('current', store());
+  return stored && open(stored, currentOnly);
 }
 export const readStory = async () => (await readStoryHistory(true))?.present;

@@ -1,4 +1,4 @@
-import { lengthOf, newId, parseCaptions, setTransition, transitionLimit, writeCaptions, type Caption, type CaptionStyle, type Edit, type TransitionKind } from '@openhiggsfield/studio-core';
+import { lengthOf, newId, parseCaptions, readSubtitles, setTransition, transitionLimit, writeCaptions, type Caption, type CaptionStyle, type Edit, type TransitionKind } from '@openhiggsfield/studio-core';
 import { Button, Field, IconButton, Pop, Range, toast } from '@openhiggsfield/ui';
 import { Blend, Captions, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -46,7 +46,7 @@ export function CaptionTools({ edit, time, chosen, put, select, drop }: { edit: 
     put((e) => ({ ...e, captions: [...(e.captions ?? []), ...rows] })); select(rows[0]!);
   }
   const fail = (error: unknown) => toast((error as Error).message, { bad: true });
-  const read = async (f: File) => { try { append(parseCaptions(await f.text())); } catch (err) { fail(err); } };
+  const read = async (f: File) => { try { append(parseCaptions(await readSubtitles(f))); } catch (err) { fail(err); } };
   function download(format: 'srt' | 'vtt') {
     try { const type = format === 'srt' ? 'application/x-subrip' : 'text/vtt'; save(new Blob([writeCaptions(cues, format)], { type }), fileName(edit.name, type)); } catch (err) { fail(err); }
   }

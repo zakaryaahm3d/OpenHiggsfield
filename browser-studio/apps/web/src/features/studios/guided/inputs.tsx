@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { Button, Field } from '@openhiggsfield/ui';
 import { openProductAd } from '../ads/handoff.ts';
 import { extractPage, linesFrom, readPage, scriptScenes, type Draft } from './draft.ts';
+import { readSubtitles } from '@openhiggsfield/studio-core';
 
 const ProductImport = lazy(() => import('../ads/import.tsx'));
 
@@ -28,9 +29,11 @@ export function Inputs({d,change,work}:Controls) {
   };
   const upload = async(file:File,signal:AbortSignal) => {
     if (file.size>2_000_000) throw Error('Choose a text file or saved page smaller than 2 MB.');
-    const content = await file.text();
+    const saved = /\.html?$/i.test(file.name) || file.type==='text/html';
+    // A saved page may declare its own encoding, so only scripts and subtitles must be Unicode.
+    const content = saved ? await file.text() : await readSubtitles(file);
     signal.throwIfAborted();
-    if (/\.html?$/i.test(file.name) || file.type==='text/html') page(extractPage(content));
+    if (saved) page(extractPage(content));
     else if (!ad) change({pending:'script',script:content});
     else throw Error('Choose a saved web page or paste your product details below.');
   };

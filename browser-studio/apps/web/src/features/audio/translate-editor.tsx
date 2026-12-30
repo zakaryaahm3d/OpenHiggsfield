@@ -1,5 +1,5 @@
 import { browserSpeech } from '@openhiggsfield/providers';
-import { newId, parseCaptions, sources, writeCaptions } from '@openhiggsfield/studio-core';
+import { newId, parseCaptions, readSubtitles, sources, writeCaptions } from '@openhiggsfield/studio-core';
 import { Button, Field, Range } from '@openhiggsfield/ui';
 import { useEffect, useRef, useState } from 'react';
 import { useLive } from '../../kit/live.ts';
@@ -74,7 +74,7 @@ export function TranslateEditor({clip,separate,script,seconds,measure,choose,edi
         const file=event.target.files?.[0];event.target.value='';
         if(file)submit(async(signal,tell)=>{
           if(file.size>1024*1024)throw Error('Choose a subtitle file under 1 MB.');
-          const rows=newLines(parseCaptions(await file.text()));
+          const rows=newLines(parseCaptions(await readSubtitles(file)));
           signal.throwIfAborted();
           change({lines:rows});
           tell('Subtitles loaded. Translate or edit the spoken words.');
